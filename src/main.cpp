@@ -1,19 +1,31 @@
 #include <iostream>
 #include <cuda_runtime.h>
 #include <cublas_v2.h>
+#include <cuda_bf16.h>
 #include <queue>
 #include <fstream>
 #include <cstdint>
 #include <string.h>
+#include <unordered_map>
+#include <vector>
 #define JSON_USE_IMPLICIT_CONVERSIONS 0 // find out why
 #include "../include/json.hpp"
+#include "kernel.cuh"
 
 using json = nlohmann::json;
 
 constexpr int B_TO_MB = 1024 * 1024;
 constexpr int B_TO_GB = 1024 * 1024 * 1024;
 constexpr int N_Layers = 16;
+constexpr int MAX_PROMPT_LENGTH = 512; // tune
+constexpr int EMBEDDING_LENGTH = 2048;
 
+// Device: NVIDIA GeForce RTX 3050 6GB Laptop GPU
+// Compute capability: 8.6
+// Global memory: 5825 MB
+// SM count: 20
+// Max threads per block: 1024
+// Free memory: 5GB, total memory: 5GB
 int checkGPUStatus()
 {
     int device_count = 0;
@@ -52,7 +64,7 @@ struct Weights{
     __nv_bfloat16 *norm;
 };
 
-int loader(Weights &weights){
+int loader(Weights &weights, void *&model_weights){
 
     if(checkGPUStatus()!=0){
         return 1;
@@ -88,7 +100,7 @@ int loader(Weights &weights){
     }
 
     // try to implement a faster copy mechanism
-    void *model_weights;
+    
     cudaMalloc(&model_weights,max_offset); // model_weights ---> [0....max_offset]
     std::vector<char> model_weights_cpu;
     model_weights_cpu.resize(max_offset);
@@ -96,7 +108,7 @@ int loader(Weights &weights){
     cudaMemcpy(model_weights,model_weights_cpu.data(),max_offset,cudaMemcpyHostToDevice);
     model_safetensors.close();
 
-    weights.embed_tokens = (__nv_bfloat16*)((char*)model_weights + offsets.at("model.embed_tokens.offset"));
+    weights.embed_tokens = (__nv_bfloat16*)((char*)model_weights + offsets.at("model.embed_tokens.weight"));
     weights.norm = (__nv_bfloat16 *)((char *)model_weights + offsets.at("model.norm.weight"));
     for (int i = 0; i < N_Layers; ++i){
         weights.input_layernorm[i] = (__nv_bfloat16 *)((char *)model_weights + offsets.at("model.layers." + std::to_string(i) + ".input_layernorm.weight"));
@@ -112,6 +124,18 @@ int loader(Weights &weights){
     return 0;
 }
 
-int main(){
+int main(int argc, char* argv[]){
+    Weights weights{};
+    void *model_weights=nullptr;
+    if(loader(weights, model_weights)!=0){
+        return 1;
+    }
+    // embeddings
+    int *gpu_input_tokens;
+    cudaMalloc(&gpu_input_tokens, MAX_PROMPT_LENGTH*sizeof(int));
+    __nv_bfloat16 *input_embeddings;
+    cudaMalloc(&input_embeddings, MAX_PROMPT_LENGTH*sizeof(__nv_bfloat16)*EMBEDDING_LENGTH);
+
+    cudaFree(model_weights);
     return 0;
 }
