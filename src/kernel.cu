@@ -145,3 +145,13 @@ void rope(__nv_bfloat16 *input, int num_tokens, int proj_dim){
 
     ropekernel<<<num_tokens, num_threads>>>(input, num_tokens, proj_dim, HEAD_DIM, d_cos_table, d_sin_table);
 }
+
+__global__ void residualaddkernel(__nv_bfloat16 *input, __nv_bfloat16 *input_embeds){
+    int workindex = threadIdx.x + blockIdx.x*2048;
+    input[workindex] = input[workindex]+input_embeds[workindex];
+    input[workindex+1024] = input[workindex+1024]+input_embeds[workindex+1024];
+}
+
+void residualadd(__nv_bfloat16* input, __nv_bfloat16* input_embeds, int num_tokens){
+    residualaddkernel<<<num_tokens, 1024>>>(input,input_embeds);
+}
