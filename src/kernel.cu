@@ -215,3 +215,14 @@ void softmax(__nv_bfloat16 *input, int num_tokens){
 
     softmaxkernel<<<num_tokens * NUM_Q_HEADS, num_tokens>>>(input, num_tokens);
 }
+
+__global__ void silukernel(__nv_bfloat16 *_1, __nv_bfloat16 *_2){
+    int workidx = threadIdx.x + blockIdx.x*8192;
+    for (int i = 0; i < 8192; i += 1024){
+        _1[workidx + i] = (__nv_bfloat16)((float)_1[workidx + i] * (1 / (1 + expf(-(float)_1[workidx + i]))) * (float)_2[workidx + i]);
+    }
+}
+
+void silu(__nv_bfloat16 *_1, __nv_bfloat16 *_2, int num_tokens){
+    silukernel<<<num_tokens,1024>>>(_1,_2);
+}
