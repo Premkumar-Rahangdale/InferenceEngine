@@ -7,3 +7,5 @@ void init_rope_frequencies(int head_dim, int max_seq_len, float rope_theta,float
 void free_rope_frequencies(void);
 void rope(__nv_bfloat16 *input, int num_tokens, int proj_dim);
 void residualAdd(__nv_bfloat16 *input, __nv_bfloat16 *input_embeds, int num_tokens);
+void casualmask(__nv_bfloat16 *input, int num_tokens);
+void softmax(__nv_bfloat16 *input, int num_tokens);

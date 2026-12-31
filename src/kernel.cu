@@ -3,6 +3,7 @@
 #include "kernel.cuh"
 
 constexpr int HEAD_DIM=64;
+constexpr int NUM_Q_HEADS = 32;
 
 float *d_inv_freq = nullptr; 
 float *d_cos_table = nullptr;
@@ -154,4 +155,22 @@ __global__ void residualaddkernel(__nv_bfloat16 *input, __nv_bfloat16 *input_emb
 
 void residualadd(__nv_bfloat16* input, __nv_bfloat16* input_embeds, int num_tokens){
     residualaddkernel<<<num_tokens, 1024>>>(input,input_embeds);
+}
+
+__global__ void casualmaskkernel(__nv_bfloat16 *input, int num_tokens){
+    if(threadIdx.x + blockIdx.x + blockDim.x >= num_tokens*num_tokens*NUM_Q_HEADS){
+        return;
+    }
+    int column = threadIdx.x;
+    int row = blockIdx.x%num_tokens;
+    if(column>row){
+        input[blockIdx.x * num_tokens + threadIdx.x] = -HUGE_VALF;
+    }
+}
+
+void casualmask(__nv_bfloat16 *input, int num_tokens){
+    if(num_tokens>1024){
+        std::cerr<<"Not enough threads"<<std::endl;
+    }
+    casualmaskkernel<<<num_tokens*NUM_Q_HEADS,num_tokens>>>(input,num_tokens);
 }
