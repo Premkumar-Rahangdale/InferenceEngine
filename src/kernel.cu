@@ -171,6 +171,47 @@ __global__ void casualmaskkernel(__nv_bfloat16 *input, int num_tokens){
 void casualmask(__nv_bfloat16 *input, int num_tokens){
     if(num_tokens>1024){
         std::cerr<<"Not enough threads"<<std::endl;
+        return;
     }
     casualmaskkernel<<<num_tokens*NUM_Q_HEADS,num_tokens>>>(input,num_tokens);
+}
+
+__global__ void softmaxkernel(__nv_bfloat16 *input, int num_tokens){
+    __shared__ float m[1024];
+    __shared__ float d[1024];
+
+    int workindex = blockIdx.x*num_tokens+threadIdx.x;
+    float token = (float)input[workindex];
+
+    m[threadIdx.x]=token;
+    d[threadIdx.x] = token==-HUGE_VALF?0.0f:1.0f;
+    __syncthreads();
+    
+    for(int i=1;i<num_tokens;i*=2){
+        if(threadIdx.x%(i*2)==0 && threadIdx.x+1<num_tokens){
+            float m_a = m[threadIdx.x];
+            float d_a = d[threadIdx.x];
+            float m_b = m[threadIdx.x + i];
+            float d_b = d[threadIdx.x + i];
+
+            float m_new = fmaxf(m_a,m_b);
+            float d_new = (d_a > 0.0f ? d_a * expf(m_a - m_new) : 0.0f) + (d_b > 0.0f ? d_b * expf(m_b - m_new) : 0.0f);
+
+            m[threadIdx.x] = m_new;
+            d[threadIdx.x] = d_new;
+        }
+        __syncthreads();
+    }
+
+    input[workindex]=(__nv_bfloat16)((d[0] > 0.0f && token != -HUGE_VALF)? expf(token - m[0]) / d[0]: 0.0f);
+
+}
+
+void softmax(__nv_bfloat16 *input, int num_tokens){
+    if (num_tokens > 1024){
+        std::cout << "only 1024 threads" <<std::endl;
+        return;
+    }
+
+    softmaxkernel<<<num_tokens * NUM_Q_HEADS, num_tokens>>>(input, num_tokens);
 }
