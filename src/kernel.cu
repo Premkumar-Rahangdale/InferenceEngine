@@ -26,7 +26,7 @@ __global__ void rmsNormkernel(__nv_bfloat16* input, __nv_bfloat16* output, __nv_
     __shared__ float rms_vector[1024];
     int workindex = threadIdx.x + blockIdx.x*2048;
     if(workindex<num_tokens*2048){
-        rms_vector[workindex]=(float)input[workindex]*(float)input[workindex]+(float)input[workindex+1024]*(float)input[workindex+1024];
+        rms_vector[threadIdx.x]=(float)input[workindex]*(float)input[workindex]+(float)input[workindex+1024]*(float)input[workindex+1024];
         __syncthreads();
         // parallel tree reduction
         for(int i=1;i<1024;i*=2){
@@ -158,7 +158,7 @@ void residualadd(__nv_bfloat16* input, __nv_bfloat16* input_embeds, int num_toke
 }
 
 __global__ void casualmaskkernel(__nv_bfloat16 *input, int num_tokens){
-    if(threadIdx.x + blockIdx.x + blockDim.x >= num_tokens*num_tokens*NUM_Q_HEADS){
+    if(threadIdx.x + blockIdx.x*blockDim.x >= num_tokens*num_tokens*NUM_Q_HEADS){
         return;
     }
     int column = threadIdx.x;
@@ -188,7 +188,7 @@ __global__ void softmaxkernel(__nv_bfloat16 *input, int num_tokens){
     __syncthreads();
     
     for(int i=1;i<num_tokens;i*=2){
-        if(threadIdx.x%(i*2)==0 && threadIdx.x+1<num_tokens){
+        if(threadIdx.x%(i*2)==0 && threadIdx.x+i<num_tokens){
             float m_a = m[threadIdx.x];
             float d_a = d[threadIdx.x];
             float m_b = m[threadIdx.x + i];

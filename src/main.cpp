@@ -142,7 +142,7 @@ int loader(Weights &weights, void *&model_weights){
     return 0;
 }
 
-void prefill(std::vector<int>&prompt, std::queue<std::vector<int>>&queue, int &prompt_len, std::vector<bool>is_slot_free,
+void prefill(std::vector<int>&prompt, std::queue<std::vector<int>>&queue, int &prompt_len, std::vector<bool>&is_slot_free,
     int slot, int *gpu_input_tokens, __nv_bfloat16 *input_embeddings, Weights &weights, __nv_bfloat16* hidden_states,
     __nv_bfloat16* rms_norms, __nv_bfloat16 *q_proj, __nv_bfloat16 *buf_2048_1, cublasHandle_t cublashandle, float &q_proj_alpha,
     float &q_proj_beta, float &k_proj_alpha, float &k_proj_beta, float &v_proj_alpha, float &v_proj_beta, __nv_bfloat16 *prefill_attn_scores,
@@ -323,7 +323,7 @@ void prefill(std::vector<int>&prompt, std::queue<std::vector<int>>&queue, int &p
                                                         EMBEDDING_LENGTH,
                                                         CUBLAS_COMPUTE_32F,
                                                         CUBLAS_GEMM_DEFAULT);
-            residualAdd(hidden_states, o_proj, prompt_len);
+            residualadd(hidden_states, o_proj, prompt_len);
             rmsNorm(hidden_states,rms_norms,weights.post_attn_layernorms[layers],prompt_len);
             cublasStatus_t gate_status = cublasGemmEx(cublashandle,
                                                   CUBLAS_OP_T,
@@ -384,7 +384,7 @@ void prefill(std::vector<int>&prompt, std::queue<std::vector<int>>&queue, int &p
                                                   EMBEDDING_LENGTH,
                                                   CUBLAS_COMPUTE_32F,
                                                   CUBLAS_GEMM_DEFAULT);
-        residualAdd(hidden_states, down, prompt_len);
+        residualadd(hidden_states, down, prompt_len);
         }
     rmsNorm(hidden_states,rms_norms,weights.norm,prompt_len);
 
@@ -439,15 +439,12 @@ int main(int argc, char* argv[]){
         std::cerr << "cuBLAS init failed, status: " << status << "\n";
         return 1;
     }
-
     Weights weights{};
     void *model_weights=nullptr;
     if(loader(weights, model_weights)!=0){
         return 1;
     }
-
     init_rope_frequencies(HEAD_DIM, MAX_SEQ_LEN, 500000.0f, 32.0f, 1.0f, 4.0f, 8192);
-
     __nv_bfloat16 *kvcache;
     cudaMalloc(&kvcache, KVCACHE_SIZE_BYTES);
     std::vector<int> freeblocks (NUM_BLOCKS);
@@ -455,7 +452,6 @@ int main(int argc, char* argv[]){
     std::vector<int> block_table(MAX_SEQUENCES * N_Layers * MAX_BLOCKS_PER_SEQ, -1);
     int *block_table_gpu;
     cudaMalloc(&block_table_gpu, MAX_SEQUENCES * N_Layers * MAX_BLOCKS_PER_SEQ * sizeof(int));
-
     // static prompts ( TODO: online prompting )
     // PROMPT 0 (What is 2+2?) - length 17
     std::queue<std::vector<int>> queue;
@@ -469,7 +465,6 @@ int main(int argc, char* argv[]){
 
     // PROMPT 3 (Capital of France?) - length 14
     queue.push({128000, 128006, 882, 128007, 271, 64693, 315, 9822, 30, 128009, 128006, 78191, 128007, 271});
-
     std::vector<bool> is_slot_free(BATCH_SIZE,true);
     std::vector<std::vector<int>> generatedtokens(BATCH_SIZE);
     std::vector<int> last_generated_token(BATCH_SIZE);
@@ -552,13 +547,11 @@ int main(int argc, char* argv[]){
     int *gpu_last_tokens;
     cudaMalloc(&gpu_last_tokens, BATCH_SIZE * sizeof(int));
     // TODO : argmax kernel
-
     __nv_bfloat16 *k_proj_batched_buffer;
     cudaMalloc(&k_proj_batched_buffer, BATCH_SIZE * sizeof(__nv_bfloat16) * KV_DIM);
     __nv_bfloat16 *v_proj_batched_buffer;
     cudaMalloc(&v_proj_batched_buffer, BATCH_SIZE * sizeof(__nv_bfloat16) * KV_DIM);
-
-    for(int slot = 0; slot<is_slot_free.size() && !queue.size();++slot){
+    for(int slot = 0; slot<is_slot_free.size() && !queue.empty();++slot){
         if(!is_slot_free[slot]){continue;}
         prefill(prompt, queue, prompt_len, is_slot_free, slot, gpu_input_tokens, input_embeddings, weights, hidden_states, rms_norms, q_proj, buf_2048_1, cublashandle, q_proj_alpha, q_proj_beta, k_proj_alpha, k_proj_beta, v_proj_alpha, v_proj_beta, prefill_attn_scores, attn_alpha, attn_beta, attn_scores_v, attn_scores_v_alpha, attn_scores_v_beta, o_proj, buf_2048_2, o_proj_alpha, o_proj_beta, gate_alpha, gate_beta, gate, up_alpha, up_beta, up, down, down_alpha, down_beta, embed_alpha, embed_beta, embed_proj, embed_proj_cpu, generatedtokens, last_generated_token, current_prompt_len, k_proj_temp_buf, v_proj_temp_buf, block_table, block_table_gpu, freeblocks, kvcache);
     }
