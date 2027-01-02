@@ -226,3 +226,16 @@ __global__ void silukernel(__nv_bfloat16 *_1, __nv_bfloat16 *_2){
 void silu(__nv_bfloat16 *_1, __nv_bfloat16 *_2, int num_tokens){
     silukernel<<<num_tokens,1024>>>(_1,_2);
 }
+
+__global__ void decode_embeddingGatherkernel(int *gpu_last_tokens, int num_tokens, __nv_bfloat16 *output, __nv_bfloat16 *embed_tokens){
+    int input_token = gpu_last_tokens[blockIdx.x];
+    int workidx = blockIdx.x*2048+threadIdx.x;
+    if(workidx<num_tokens*2048){
+        output[workidx]=embed_tokens[input_token*2048+threadIdx.x];
+        output[workidx+1024]=embed_tokens[input_token*2048+threadIdx.x+1024];
+    }
+}
+
+void decode_embeddingGather(int *gpu_last_tokens, int num_tokens, __nv_bfloat16 *output, __nv_bfloat16 *embed_tokens){
+    decode_embeddingGatherkernel<<<num_tokens, 1024>>>(gpu_last_tokens, num_tokens, output, embed_tokens);
+}
